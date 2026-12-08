@@ -56,7 +56,7 @@
 body.md3-theme {
   background-color: var(--md-sys-color-background);
   color: var(--md-sys-color-on-surface);
-  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Noto Sans Devanagari', system-ui, sans-serif;
   line-height: 1.5;
   min-height: 100vh;
   display: flex;
@@ -136,10 +136,10 @@ body.md3-theme {
 }
 
 .md3-title {
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: var(--md-sys-color-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .md3-subtitle {
@@ -366,8 +366,9 @@ body.md3-theme {
 }
 
 .md3-hero-title {
-  font-size: 1.75rem;
+  font-size: 2rem;
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--md-sys-color-primary);
   display: flex;
   align-items: center;
@@ -375,7 +376,7 @@ body.md3-theme {
 }
 
 .md3-lead-text {
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   line-height: 1.6;
   color: var(--md-sys-color-on-surface);
   white-space: pre-line;
