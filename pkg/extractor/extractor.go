@@ -187,10 +187,18 @@ var eventSchema = map[string]interface{}{
 	},
 }
 
-// ExtractChunk calls Ollama /api/chat with a chunk of candidate messages
+// ExtractChunk calls Ollama /api/chat with a chunk of candidate messages using the default model.
 func (e *Extractor) ExtractChunk(ctx context.Context, messages []model.Message) ([]model.RawExtractedEvent, error) {
+	return e.ExtractChunkWithModel(ctx, e.cfg.Model, messages)
+}
+
+// ExtractChunkWithModel calls Ollama /api/chat with a chunk of candidate messages using the given model.
+func (e *Extractor) ExtractChunkWithModel(ctx context.Context, modelName string, messages []model.Message) ([]model.RawExtractedEvent, error) {
 	if len(messages) == 0 {
 		return nil, nil
+	}
+	if strings.TrimSpace(modelName) == "" {
+		modelName = e.cfg.Model
 	}
 
 	// Format messages into readable lines for Gemma
@@ -207,7 +215,7 @@ func (e *Extractor) ExtractChunk(ctx context.Context, messages []model.Message) 
 	userTurnContent := strings.Replace(e.promptTmpl, "{{MESSAGES}}", sb.String(), 1)
 
 	reqBody := ollamaChatRequest{
-		Model: e.cfg.Model,
+		Model: modelName,
 		Messages: []ollamaMessage{
 			{Role: "user", Content: userTurnContent},
 		},
@@ -252,7 +260,7 @@ func (e *Extractor) ExtractChunk(ctx context.Context, messages []model.Message) 
 		return nil, fmt.Errorf("decoding Ollama response: %w", err)
 	}
 
-	content := strings.TrimSpace(chatResp.Message.Content)
+	content := stripJSONCodeFences(strings.TrimSpace(chatResp.Message.Content))
 	if content == "" || content == "[]" {
 		return nil, nil
 	}
@@ -262,15 +270,41 @@ func (e *Extractor) ExtractChunk(ctx context.Context, messages []model.Message) 
 		return nil, fmt.Errorf("unmarshalling event schema from model: %w\nOutput was: %s", err, content)
 	}
 
+	modeTag := "gemma"
+	if modelName != "" {
+		modeTag = "gemma:" + modelName
+	}
 	for i := range events {
-		events[i].ExtractionMode = "gemma"
+		events[i].ExtractionMode = modeTag
 	}
 
 	return events, nil
 }
 
-// ChunkAndExtract slices messages into chunks of approximate token limit with overlap
+func stripJSONCodeFences(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "```") {
+		if idx := strings.Index(s, "\n"); idx != -1 {
+			s = s[idx+1:]
+		} else {
+			s = strings.TrimPrefix(s, "```json")
+			s = strings.TrimPrefix(s, "```")
+		}
+		if endIdx := strings.LastIndex(s, "```"); endIdx != -1 {
+			s = s[:endIdx]
+		}
+		s = strings.TrimSpace(s)
+	}
+	return s
+}
+
+// ChunkAndExtract slices messages into chunks of approximate token limit with overlap using the default model.
 func (e *Extractor) ChunkAndExtract(ctx context.Context, messages []model.Message, chunkTokens, overlapTokens int) ([]model.RawExtractedEvent, error) {
+	return e.ChunkAndExtractWithModel(ctx, e.cfg.Model, messages, chunkTokens, overlapTokens)
+}
+
+// ChunkAndExtractWithModel slices messages into chunks of approximate token limit with overlap using the given model.
+func (e *Extractor) ChunkAndExtractWithModel(ctx context.Context, modelName string, messages []model.Message, chunkTokens, overlapTokens int) ([]model.RawExtractedEvent, error) {
 	if len(messages) == 0 {
 		return nil, nil
 	}
@@ -301,7 +335,7 @@ func (e *Extractor) ChunkAndExtract(ctx context.Context, messages []model.Messag
 		}
 
 		chunk := messages[startIdx:endIdx]
-		events, err := e.ExtractChunk(ctx, chunk)
+		events, err := e.ExtractChunkWithModel(ctx, modelName, chunk)
 		if err != nil {
 			return nil, err
 		}

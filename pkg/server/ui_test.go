@@ -76,4 +76,9 @@ func TestUIStaticAssetsAndSpinnerDefaults(t *testing.T) {
 	if !strings.Contains(html, `id="fallbackChoiceModal"`) {
 		t.Errorf("Expected #fallbackChoiceModal in index.html")
 	}
+
+	// Verify 100% offline guarantee: style.css must not import external CDN/Google Fonts URLs
+	if strings.Contains(css, "fonts.googleapis.com") || strings.Contains(css, "https://") {
+		t.Errorf("Expected style.css to have zero external network requests for offline guarantee")
+	}
 }

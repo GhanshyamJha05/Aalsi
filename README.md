@@ -19,7 +19,7 @@ College WhatsApp groups bury the one vital message (*"assignment due Friday"*, *
 ## 🚀 60-Second Quickstart
 
 ### 1. Prerequisites
-- **Go 1.22+** installed on your machine.
+- **Go 1.27+** installed on your machine.
 - **Ollama** installed:
   ```bash
   ollama serve
@@ -123,6 +123,8 @@ Whenever you drop an exported chat into `~/Aalsi/inbox`, Aalsi wakes up, idempot
 | `make test` | Runs all unit and integration tests |
 | `make demo-data` | Generates synthetic 3-week college chat data with ground truth |
 | `make eval` | Runs the full quantitative evaluation benchmark |
+| `aalsi --model gemma3:4b` | Starts server defaulting to `gemma3:4b` (or set `--ollama-url` / `OLLAMA_HOST`) |
+| `aalsi watch [--model <name>] <in> [out]` | Watches an inbox folder and writes digest + `.ics` outputs |
 | `aalsi purge` | Safely wipes all local SQLite database records |
 
 ---

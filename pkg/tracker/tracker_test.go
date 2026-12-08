@@ -221,3 +221,80 @@ func TestTracker_Scenarios(t *testing.T) {
 		t.Fatalf("expected exactly 2 items in store, got %d", len(allItems))
 	}
 }
+
+func TestTracker_GroupIsolationAndEvidenceDedup(t *testing.T) {
+	st, engine := setupTestStore(t)
+	defer st.Close()
+	ctx := context.Background()
+
+	loc := time.FixedZone("IST", 5*3600+30*60)
+	baseTime := time.Date(2025, 10, 15, 10, 0, 0, 0, loc)
+
+	msgMap := map[string]model.Message{
+		"m-cs": {
+			ID:        "m-cs",
+			GroupID:   "cs101",
+			Sender:    "Prof A",
+			Timestamp: baseTime,
+			Text:      "Lab 1 due 20th Oct.",
+		},
+		"m-ec": {
+			ID:        "m-ec",
+			GroupID:   "ec202",
+			Sender:    "Prof B",
+			Timestamp: baseTime,
+			Text:      "Lab 1 cancelled today.",
+		},
+	}
+
+	itemCS, err := engine.ProcessRawEvent(ctx, "cs101", model.RawExtractedEvent{
+		Kind:              model.KindAssignment,
+		Title:             "Lab 1",
+		RawDateExpression: "20th Oct",
+		SourceMessageIDs:  []string{"m-cs"},
+		Confidence:        0.9,
+	}, msgMap)
+	if err != nil {
+		t.Fatalf("ProcessRawEvent cs101 failed: %v", err)
+	}
+
+	// Re-process exact same message -> must NOT duplicate evidence
+	itemCSAgain, err := engine.ProcessRawEvent(ctx, "cs101", model.RawExtractedEvent{
+		Kind:              model.KindAssignment,
+		Title:             "Lab 1",
+		RawDateExpression: "20th Oct",
+		SourceMessageIDs:  []string{"m-cs"},
+		Confidence:        0.9,
+	}, msgMap)
+	if err != nil {
+		t.Fatalf("Re-process failed: %v", err)
+	}
+	if len(itemCSAgain.Evidence) != 1 {
+		t.Errorf("expected evidence deduplication (1 entry), got %d", len(itemCSAgain.Evidence))
+	}
+
+	// Event in different group ec202 must NOT cancel cs101 item
+	itemEC, err := engine.ProcessRawEvent(ctx, "ec202", model.RawExtractedEvent{
+		Kind:              model.KindCancellation,
+		Title:             "Lab 1",
+		RawDateExpression: "today",
+		SourceMessageIDs:  []string{"m-ec"},
+		Confidence:        0.9,
+	}, msgMap)
+	if err != nil {
+		t.Fatalf("ProcessRawEvent ec202 failed: %v", err)
+	}
+	if itemEC.ID == itemCS.ID {
+		t.Fatalf("cross-group collision: ec202 modified cs101 item %s", itemCS.ID)
+	}
+
+	items, err := st.GetItems(ctx, true)
+	if err != nil {
+		t.Fatalf("GetItems failed: %v", err)
+	}
+	for _, it := range items {
+		if it.ID == itemCS.ID && it.Status == model.StatusCancelled {
+			t.Errorf("cs101 item should remain active, not cancelled by ec202")
+		}
+	}
+}

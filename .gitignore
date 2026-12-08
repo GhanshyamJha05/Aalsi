@@ -6,8 +6,8 @@
 *.dylib
 bin/
 dist/
-aalsi
-aalsi.exe
+/aalsi
+/aalsi.exe
 
 # Database and SQLite data
 *.db

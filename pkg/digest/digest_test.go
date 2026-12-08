@@ -93,4 +93,11 @@ func TestDigest_GroupingAndLanguages(t *testing.T) {
 	if !strings.Contains(dHing.Summary, "Aaj ke liye 1 deadline hai") {
 		t.Errorf("unexpected Hinglish summary: %s", dHing.Summary)
 	}
+
+	// 4. Gemma 4B label detection
+	items[1].ExtractionMode = "gemma:gemma3:4b"
+	dGemma := Generate(items, now, LangEnglish)
+	if dGemma.ExtractionMode != "Gemma 3 4B" {
+		t.Errorf("expected ExtractionMode 'Gemma 3 4B', got %q", dGemma.ExtractionMode)
+	}
 }

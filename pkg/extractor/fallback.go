@@ -31,8 +31,8 @@ func FallbackRuleExtractor(messages []model.Message) []model.RawExtractedEvent {
 		text := m.Text
 		lower := strings.ToLower(text)
 
-		// Ignore questions like "assignment kab due hai?"
-		if strings.Contains(lower, "kab due") || strings.Contains(lower, "kab hai") || strings.Contains(lower, "when is") || strings.Contains(lower, "?") {
+		// Ignore pure questions like "assignment kab due hai?" without announcement/deadline declarations
+		if isLikelyQuestion(lower) {
 			continue
 		}
 
@@ -124,34 +124,112 @@ func normalizeCourse(s string) string {
 	}
 }
 
+func isLikelyQuestion(lower string) bool {
+	if strings.Contains(lower, "kab due") || strings.Contains(lower, "kab hai") || strings.Contains(lower, "when is") || strings.Contains(lower, "is there") {
+		return true
+	}
+	if strings.Contains(lower, "?") {
+		// Keep declarative notices that happen to end with "Any doubts?" / "Questions?"
+		hasNoticeCue := strings.Contains(lower, "due ") ||
+			strings.Contains(lower, "deadline") ||
+			strings.Contains(lower, "last date") ||
+			strings.Contains(lower, "scheduled") ||
+			strings.Contains(lower, "cancelled") ||
+			strings.Contains(lower, "canceled") ||
+			strings.Contains(lower, "postponed") ||
+			strings.Contains(lower, "extended") ||
+			strings.Contains(lower, "shifted")
+		return !hasNoticeCue
+	}
+	return false
+}
+
+func capitalizeWord(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + strings.ToLower(s[1:])
+}
+
+func detectActivityLabel(text string) string {
+	lower := strings.ToLower(text)
+	switch {
+	case strings.Contains(lower, "lab viva"):
+		return "Lab Viva"
+	case strings.Contains(lower, "viva"):
+		return "Viva"
+	case strings.Contains(lower, "quiz"):
+		return "Quiz"
+	case strings.Contains(lower, "midsem"):
+		return "Midsem Exam"
+	case strings.Contains(lower, "endsem"):
+		return "Endsem Exam"
+	case strings.Contains(lower, "exam"):
+		return "Exam"
+	case strings.Contains(lower, "lab"):
+		return "Lab"
+	case strings.Contains(lower, "assignment"):
+		return "Assignment"
+	case strings.Contains(lower, "project"):
+		return "Project"
+	case strings.Contains(lower, "seminar"):
+		return "Seminar"
+	case strings.Contains(lower, "class"):
+		return "Class"
+	default:
+		return ""
+	}
+}
+
 func generateFallbackTitle(kind model.EventKind, subject *string, text string) string {
 	sub := ""
 	if subject != nil {
 		sub = *subject + " "
 	}
+	lower := strings.ToLower(text)
 
-	// Look for assignment number
-	assignNumRegex := regexp.MustCompile(`(?i)(?:assignment|lab|quiz|project)\s*#?(\d+)`)
-	if m := assignNumRegex.FindStringSubmatch(text); len(m) > 1 {
-		return fmt.Sprintf("%s%s %s", sub, strings.Title(string(kind)), m[1])
+	// Look for numbered activity (e.g. "Assignment 2", "Lab 1", "Quiz 3")
+	assignNumRegex := regexp.MustCompile(`(?i)(assignment|lab|quiz|project)\s*#?(\d+)`)
+	if m := assignNumRegex.FindStringSubmatch(text); len(m) > 2 {
+		return fmt.Sprintf("%s%s %s", sub, capitalizeWord(m[1]), m[2])
 	}
 
 	switch kind {
 	case model.KindFee:
-		return "Semester Exam Fee"
-	case model.KindCancellation:
-		return fmt.Sprintf("%sLab Viva", sub)
-	case model.KindPostponement:
-		if strings.Contains(strings.ToLower(text), "quiz") {
-			return fmt.Sprintf("%sQuiz", sub)
+		switch {
+		case strings.Contains(lower, "hostel"):
+			return "Hostel Fee Payment"
+		case strings.Contains(lower, "mess"):
+			return "Mess Fee Payment"
+		case strings.Contains(lower, "library") || strings.Contains(lower, "fine"):
+			return "Library Fine / Fee"
+		case strings.Contains(lower, "exam"):
+			return "Semester Exam Fee"
+		default:
+			return fmt.Sprintf("%sFee Payment", sub)
 		}
-		return fmt.Sprintf("%sPostponement", sub)
+	case model.KindCancellation:
+		if act := detectActivityLabel(text); act != "" {
+			return fmt.Sprintf("%s%s", sub, act)
+		}
+		if sub != "" {
+			return fmt.Sprintf("%sClass", sub)
+		}
+		return "Class Notice"
+	case model.KindPostponement:
+		if act := detectActivityLabel(text); act != "" {
+			return fmt.Sprintf("%s%s", sub, act)
+		}
+		return fmt.Sprintf("%sUpdate", sub)
 	case model.KindExam:
-		if strings.Contains(strings.ToLower(text), "quiz") {
-			return fmt.Sprintf("%sQuiz", sub)
+		if act := detectActivityLabel(text); act != "" {
+			return fmt.Sprintf("%s%s", sub, act)
 		}
 		return fmt.Sprintf("%sExam", sub)
 	default:
-		return fmt.Sprintf("%s%s", sub, strings.Title(string(kind)))
+		if act := detectActivityLabel(text); act != "" {
+			return fmt.Sprintf("%s%s", sub, act)
+		}
+		return fmt.Sprintf("%s%s", sub, capitalizeWord(string(kind)))
 	}
 }

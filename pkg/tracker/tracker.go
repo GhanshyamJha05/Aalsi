@@ -78,10 +78,16 @@ func (e *Engine) ProcessRawEvent(ctx context.Context, groupID string, raw model.
 		needsReview = true
 	}
 
-	// 2. Fetch existing items for this group
-	existingItems, err := e.store.GetItems(ctx, false)
+	// 2. Fetch existing items and scope matching to the same group
+	allItems, err := e.store.GetItems(ctx, false)
 	if err != nil {
 		return nil, fmt.Errorf("getting existing items: %w", err)
+	}
+	var existingItems []model.DeadlineItem
+	for _, it := range allItems {
+		if groupID == "" || it.GroupID == groupID {
+			existingItems = append(existingItems, it)
+		}
 	}
 
 	// 3. Match against existing items
@@ -114,6 +120,7 @@ func (e *Engine) ProcessRawEvent(ctx context.Context, groupID string, raw model.
 
 		if isCancel {
 			matchedItem.Status = model.StatusCancelled
+			matchedItem.NeedsReview = false
 			matchedItem.UpdatedAt = now
 			historyEntry.ActionTaken = "cancelled"
 		} else if isShiftOrExtend || !datesMatch(oldDue, res.ResolvedDate) {
@@ -144,7 +151,9 @@ func (e *Engine) ProcessRawEvent(ctx context.Context, groupID string, raw model.
 			matchedItem.ExtractionMode = raw.ExtractionMode
 		}
 
-		matchedItem.Evidence = append(matchedItem.Evidence, historyEntry)
+		if !hasEvidenceForMessage(matchedItem.Evidence, refMsg.ID) {
+			matchedItem.Evidence = append(matchedItem.Evidence, historyEntry)
+		}
 		if err := e.store.SaveDeadlineItem(ctx, matchedItem); err != nil {
 			return nil, fmt.Errorf("updating matched item: %w", err)
 		}
@@ -363,6 +372,18 @@ func tokenize(s string) []string {
 		}
 	}
 	return res
+}
+
+func hasEvidenceForMessage(evidence []model.ItemHistory, msgID string) bool {
+	if msgID == "" {
+		return false
+	}
+	for _, ev := range evidence {
+		if ev.MessageID == msgID {
+			return true
+		}
+	}
+	return false
 }
 
 func generateID(prefix, input string) string {

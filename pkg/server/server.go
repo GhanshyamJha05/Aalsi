@@ -149,6 +149,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":           "ok",
 		"ollama_online":    ollamaOnline,
 		"model":            targetModel,
+		"default_model":    s.modelName,
 		"model_installed":  modelInstalled,
 		"installed_models": installedModels,
 		"timezone":         s.loc.String(),
@@ -179,12 +180,21 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	totalImported := 0
+	totalParsed := 0
 	ctx := r.Context()
+
+	// Check extraction mode: "auto" (default), "rule" (explicit), or "gemma"
+	mode := r.FormValue("mode") // "auto", "rule", "gemma"
+	requestedModel := strings.TrimSpace(r.FormValue("model"))
+	if requestedModel == "" {
+		requestedModel = s.modelName
+	}
 
 	for _, fileHeader := range files {
 		file, err := fileHeader.Open()
 		if err != nil {
-			continue
+			http.Error(w, "Failed to open uploaded file: "+err.Error(), http.StatusBadRequest)
+			return
 		}
 
 		groupID := fileHeader.Filename
@@ -198,14 +208,18 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		})
 		file.Close()
 		if err != nil {
-			continue
+			http.Error(w, "Failed to parse chat file: "+err.Error(), http.StatusBadRequest)
+			return
 		}
+		totalParsed += len(parsed.Messages)
 
 		// Store parsed messages idempotently
 		inserted, err := s.store.ImportMessages(ctx, parsed.Messages)
-		if err == nil {
-			totalImported += inserted
+		if err != nil {
+			http.Error(w, "Failed to store messages: "+err.Error(), http.StatusInternalServerError)
+			return
 		}
+		totalImported += inserted
 
 		// Prefilter for candidate messages
 		candidates := prefilter.FilterMessages(parsed.Messages)
@@ -215,9 +229,6 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		for _, m := range parsed.Messages {
 			msgMap[m.ID] = m
 		}
-
-		// Check extraction mode: "auto" (default), "rule" (explicit), or "gemma"
-		mode := r.FormValue("mode") // "auto", "rule", "gemma"
 
 		// Extract events
 		if len(candidates) > 0 {
@@ -230,19 +241,19 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					json.NewEncoder(w).Encode(map[string]interface{}{
-						"error": "ollama_unreachable",
+						"error":   "ollama_unreachable",
 						"message": "Ollama is not running. Please start Ollama or choose 'Process in rule mode'.",
 					})
 					return
 				}
 				var err error
-				events, err = s.extractor.ChunkAndExtract(ctx, candidates, 3500, 500)
+				events, err = s.extractor.ChunkAndExtractWithModel(ctx, requestedModel, candidates, 3500, 500)
 				if err != nil {
 					// Never silently fall back! If Ollama is unreachable, return error asking user
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					json.NewEncoder(w).Encode(map[string]interface{}{
-						"error": "ollama_unreachable",
+						"error":   "ollama_unreachable",
 						"message": fmt.Sprintf("Ollama is unreachable (%v). You can process in rule mode or cancel.", err),
 					})
 					return
@@ -250,7 +261,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			}
 
 			for _, ev := range events {
-				s.tracker.ProcessRawEvent(ctx, groupID, ev, msgMap)
+				if _, err := s.tracker.ProcessRawEvent(ctx, groupID, ev, msgMap); err != nil {
+					log.Printf("[TRACKER] failed to process event %q: %v", ev.Title, err)
+				}
 			}
 		}
 	}
@@ -259,6 +272,8 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":           true,
 		"imported_messages": totalImported,
+		"parsed_messages":   totalParsed,
+		"model_used":        requestedModel,
 	})
 }
 

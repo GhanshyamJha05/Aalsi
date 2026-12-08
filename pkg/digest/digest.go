@@ -43,6 +43,7 @@ func Generate(items []model.DeadlineItem, now time.Time, lang Language) *Digest 
 	endOfWeek := startOfToday.AddDate(0, 0, 7)
 
 	hasGemma := false
+	gemmaModel := ""
 	hasRule := false
 
 	d := &Digest{
@@ -51,8 +52,11 @@ func Generate(items []model.DeadlineItem, now time.Time, lang Language) *Digest 
 	}
 
 	for _, it := range items {
-		if it.ExtractionMode == "gemma" {
+		if strings.HasPrefix(it.ExtractionMode, "gemma") {
 			hasGemma = true
+			if strings.HasPrefix(it.ExtractionMode, "gemma:") {
+				gemmaModel = strings.TrimPrefix(it.ExtractionMode, "gemma:")
+			}
 		} else {
 			hasRule = true
 		}
@@ -79,7 +83,7 @@ func Generate(items []model.DeadlineItem, now time.Time, lang Language) *Digest 
 	}
 
 	if hasGemma {
-		d.ExtractionMode = "Gemma 3 12B"
+		d.ExtractionMode = formatGemmaLabel(gemmaModel)
 	} else if hasRule {
 		d.ExtractionMode = "rule mode"
 	} else {
@@ -88,6 +92,17 @@ func Generate(items []model.DeadlineItem, now time.Time, lang Language) *Digest 
 
 	d.Summary = buildSummary(d, lang)
 	return d
+}
+
+func formatGemmaLabel(modelName string) string {
+	switch {
+	case modelName == "" || strings.HasPrefix(modelName, "gemma3:12b"):
+		return "Gemma 3 12B"
+	case strings.HasPrefix(modelName, "gemma3:4b"):
+		return "Gemma 3 4B"
+	default:
+		return modelName
+	}
 }
 
 func buildSummary(d *Digest, lang Language) string {

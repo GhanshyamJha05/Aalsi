@@ -39,12 +39,19 @@ const toast = document.getElementById('toast');
 
 let pendingFilesToUpload = null;
 let currentHealth = { ollama_online: false, model_installed: false };
+let modelInitialized = false;
 
 // Initialize
 document.addEventListener('DOMContentLoaded', async () => {
   // Ensure spinner is hidden on page load
   if (uploadProgress) {
     uploadProgress.classList.add('hidden');
+  }
+  const savedModel = localStorage.getItem('aalsi_model');
+  if (savedModel && modelSelect) {
+    ensureModelOption(savedModel);
+    modelSelect.value = savedModel;
+    modelInitialized = true;
   }
   await fetchTranslations();
   await checkHealth();
@@ -53,6 +60,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadDigest();
   setupEventListeners();
 });
+
+function ensureModelOption(modelName) {
+  if (!modelSelect || !modelName) return;
+  const exists = Array.from(modelSelect.options).some(opt => opt.value === modelName);
+  if (!exists) {
+    const opt = document.createElement('option');
+    opt.value = modelName;
+    opt.textContent = `${modelName} (Installed in Ollama)`;
+    modelSelect.appendChild(opt);
+  }
+}
 
 async function fetchTranslations() {
   try {
@@ -86,13 +104,27 @@ function applyLanguage(lang) {
 
 async function checkHealth() {
   try {
-    const selectedModel = modelSelect ? modelSelect.value : 'gemma3:12b';
-    const res = await fetch(`/api/health?model=${encodeURIComponent(selectedModel)}`);
+    let selectedModel = modelSelect ? modelSelect.value : 'gemma3:12b';
+    const url = modelInitialized
+      ? `/api/health?model=${encodeURIComponent(selectedModel)}`
+      : '/api/health';
+    const res = await fetch(url);
     const data = await res.json();
     currentHealth = data;
 
+    if (!modelInitialized && data.default_model && modelSelect) {
+      ensureModelOption(data.default_model);
+      modelSelect.value = data.default_model;
+      selectedModel = data.default_model;
+      modelInitialized = true;
+    }
+
+    if (Array.isArray(data.installed_models)) {
+      data.installed_models.forEach(m => ensureModelOption(m));
+    }
+
     // Requirement 1:
-    // Green "Gemma 3 12B active" when Ollama and chosen model reachable, red "Rule mode (no model)" otherwise.
+    // Green "<Model> active" when Ollama and chosen model reachable, red "Rule mode (no model)" otherwise.
     if (data.ollama_online && data.model_installed) {
       ollamaPill.className = 'md3-chip online';
       const label = selectedModel.includes('12b') ? 'Gemma 3 12B active' : (selectedModel.includes('4b') ? 'Gemma 3 4B active' : `${selectedModel} active`);
@@ -164,18 +196,19 @@ function renderDigest(d) {
   missedCount.textContent = d.you_may_have_missed ? d.you_may_have_missed.length : 0;
   reviewCount.textContent = d.review_queue ? d.review_queue.length : 0;
 
-  renderItemList(todayList, d.today, 'no_items_today');
-  renderItemList(tomorrowList, d.tomorrow, 'no_items_tomorrow');
-  renderItemList(weekList, d.this_week, 'no_items_week');
-  renderItemList(missedList, d.you_may_have_missed, null);
+  renderItemList(todayList, d.today, 'no_items_today', false);
+  renderItemList(tomorrowList, d.tomorrow, 'no_items_tomorrow', false);
+  renderItemList(weekList, d.this_week, 'no_items_week', true);
+  renderItemList(missedList, d.you_may_have_missed, 'no_items_missed', true);
   renderReviewList(reviewList, d.review_queue);
 }
 
-function renderItemList(container, items, emptyKey) {
+function renderItemList(container, items, emptyKey, showDate) {
   container.innerHTML = '';
   if (!items || items.length === 0) {
-    if (emptyKey && translations[currentLang]) {
-      container.innerHTML = `<p class="md3-empty-state">${translations[currentLang][emptyKey]}</p>`;
+    if (emptyKey) {
+      const emptyMsg = t(emptyKey);
+      container.innerHTML = `<p class="md3-empty-state">${escapeHTML(emptyMsg)}</p>`;
     }
     return;
   }
@@ -184,9 +217,12 @@ function renderItemList(container, items, emptyKey) {
     const card = document.createElement('div');
     card.className = 'md3-item-card';
     const dueTime = new Date(it.due_date);
-    const timeFormatted = it.has_explicit_time 
-      ? dueTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+    const timeFormatted = it.has_explicit_time
+      ? dueTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       : 'EOD';
+    const datePrefix = showDate && !isNaN(dueTime)
+      ? `${dueTime.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} • `
+      : '';
 
     // Status badge (Postponed, Cancelled, Updated)
     let statusBadge = '';
@@ -200,8 +236,9 @@ function renderItemList(container, items, emptyKey) {
 
     // Extraction mode badge
     let modeBadge = '';
-    if (it.extraction_mode === 'gemma') {
-      modeBadge = '<span class="md3-badge" style="background:#e8f5e9; color:#1b5e20; border:1px solid #c8e6c9;">Gemma</span>';
+    if (it.extraction_mode && it.extraction_mode.startsWith('gemma')) {
+      const badgeLabel = it.extraction_mode.includes('4b') ? 'Gemma 4B' : (it.extraction_mode.includes('12b') ? 'Gemma 12B' : 'Gemma');
+      modeBadge = `<span class="md3-badge" style="background:#e8f5e9; color:#1b5e20; border:1px solid #c8e6c9;">${escapeHTML(badgeLabel)}</span>`;
     } else {
       modeBadge = '<span class="md3-badge" style="background:#f5f5f5; color:#616161; border:1px solid #e0e0e0;">Rule</span>';
     }
@@ -213,12 +250,19 @@ function renderItemList(container, items, emptyKey) {
           ${statusBadge}
           ${modeBadge}
         </div>
-        <span class="md3-due-time">🕒 ${timeFormatted}</span>
+        <span class="md3-due-time">🕒 ${escapeHTML(datePrefix + timeFormatted)}</span>
       </div>
       <h4 class="md3-item-title">${escapeHTML(it.title)}</h4>
       ${it.action_needed ? `<p class="md3-item-action">📌 ${escapeHTML(it.action_needed)}</p>` : ''}
       ${renderEvidenceAccordion(it.evidence)}
+      <div class="md3-card-actions">
+        <button type="button" class="md3-done-btn">${escapeHTML(t('mark_done'))}</button>
+      </div>
     `;
+    const doneBtn = card.querySelector('.md3-done-btn');
+    if (doneBtn) {
+      doneBtn.addEventListener('click', () => markItemDone(it.id, doneBtn));
+    }
     container.appendChild(card);
   });
 }
@@ -227,7 +271,7 @@ function renderReviewList(container, items) {
   container.innerHTML = '';
   if (!items || items.length === 0) {
     if (translations[currentLang]) {
-      container.innerHTML = `<p class="md3-empty-state">${translations[currentLang]['no_review_items']}</p>`;
+      container.innerHTML = `<p class="md3-empty-state">${escapeHTML(translations[currentLang]['no_review_items'])}</p>`;
     }
     return;
   }
@@ -240,15 +284,17 @@ function renderReviewList(container, items) {
     card.innerHTML = `
       <div class="md3-item-meta">
         <span class="md3-course-pill">${escapeHTML(it.subject_or_course || 'Needs Review')}</span>
-        <span class="md3-due-time">Due ~ ${dateStr}</span>
+        <span class="md3-due-time">Due ~ ${escapeHTML(dateStr)}</span>
       </div>
       <h4 class="md3-item-title">${escapeHTML(it.title)}</h4>
       ${renderEvidenceAccordion(it.evidence)}
       <div class="md3-review-actions">
-        <button class="md3-btn md3-btn-primary md3-btn-sm" onclick="confirmItem('${it.id}')">${t('confirm')}</button>
-        <button class="md3-btn md3-btn-tonal md3-btn-sm" onclick="dismissItem('${it.id}')">${t('dismiss')}</button>
+        <button type="button" class="md3-btn md3-btn-primary md3-btn-sm review-confirm-btn">${escapeHTML(t('confirm'))}</button>
+        <button type="button" class="md3-btn md3-btn-tonal md3-btn-sm review-dismiss-btn">${escapeHTML(t('dismiss'))}</button>
       </div>
     `;
+    card.querySelector('.review-confirm-btn').addEventListener('click', () => confirmItem(it.id));
+    card.querySelector('.review-dismiss-btn').addEventListener('click', () => dismissItem(it.id));
     container.appendChild(card);
   });
 }
@@ -280,15 +326,47 @@ function renderEvidenceAccordion(evidence) {
 }
 
 async function confirmItem(id) {
-  await fetch(`/api/review/${id}/confirm`, { method: 'POST' });
+  await fetch(`/api/review/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
   showToast('Item confirmed and added to calendar');
   await loadDigest();
 }
 
 async function dismissItem(id) {
-  await fetch(`/api/review/${id}/dismiss`, { method: 'POST' });
+  await fetch(`/api/review/${encodeURIComponent(id)}/dismiss`, { method: 'POST' });
   showToast('Item dismissed');
   await loadDigest();
+}
+
+async function markItemDone(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/review/${encodeURIComponent(id)}/dismiss`, { method: 'POST' });
+    if (!res.ok) throw new Error('Failed');
+    showToast(t('item_done'));
+    await loadDigest();
+  } catch {
+    if (btn) btn.disabled = false;
+    showToast('Failed to update item');
+  }
+}
+
+async function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (!ok) {
+    throw new Error('Copy command failed');
+  }
 }
 
 function setupEventListeners() {
@@ -312,20 +390,36 @@ function setupEventListeners() {
   langHiBtn.addEventListener('click', () => { applyLanguage('hi'); loadDigest(); });
 
   copyDigestBtn.addEventListener('click', async () => {
-    const res = await fetch(`/api/digest/plain?lang=${currentLang}`);
-    const text = await res.text();
-    await navigator.clipboard.writeText(text);
-    showToast(t('copied'));
+    try {
+      const res = await fetch(`/api/digest/plain?lang=${currentLang}`);
+      const text = await res.text();
+      await copyToClipboard(text);
+      showToast(t('copied'));
+    } catch {
+      showToast('Failed to copy digest');
+    }
   });
+
+  if (ollamaPill) {
+    ollamaPill.addEventListener('click', () => {
+      settingsModal.classList.remove('hidden');
+      checkHealth();
+    });
+  }
 
   settingsBtn.addEventListener('click', () => {
     settingsModal.classList.remove('hidden');
     checkHealth();
   });
   closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) settingsModal.classList.add('hidden');
+  });
 
   if (modelSelect) {
     modelSelect.addEventListener('change', () => {
+      modelInitialized = true;
+      localStorage.setItem('aalsi_model', modelSelect.value);
       checkHealth();
     });
   }
@@ -337,6 +431,23 @@ function setupEventListeners() {
       pendingFilesToUpload = null;
     });
   }
+  if (fallbackChoiceModal) {
+    fallbackChoiceModal.addEventListener('click', (e) => {
+      if (e.target === fallbackChoiceModal) {
+        fallbackChoiceModal.classList.add('hidden');
+        pendingFilesToUpload = null;
+      }
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      settingsModal.classList.add('hidden');
+      if (fallbackChoiceModal && !fallbackChoiceModal.classList.contains('hidden')) {
+        fallbackChoiceModal.classList.add('hidden');
+        pendingFilesToUpload = null;
+      }
+    }
+  });
   if (cancelUploadBtn) {
     cancelUploadBtn.addEventListener('click', () => {
       fallbackChoiceModal.classList.add('hidden');
@@ -367,7 +478,9 @@ function setupEventListeners() {
 
 function handleFileSelect(e) {
   if (e.target.files.length) {
-    uploadFiles(e.target.files);
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    uploadFiles(files);
   }
 }
 
@@ -393,7 +506,9 @@ async function executeUpload(files, mode) {
   for (let i = 0; i < files.length; i++) {
     formData.append('files', files[i]);
   }
+  const selectedModel = modelSelect ? modelSelect.value : 'gemma3:12b';
   formData.append('mode', mode || 'auto');
+  formData.append('model', selectedModel);
 
   try {
     const res = await fetch('/api/upload', {

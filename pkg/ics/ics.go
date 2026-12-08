@@ -57,33 +57,57 @@ func GenerateCalendar(items []model.DeadlineItem) string {
 		endUTC := it.DueDate.Add(1 * time.Hour).UTC().Format("20060102T150405Z")
 
 		sb.WriteString("BEGIN:VEVENT\r\n")
-		sb.WriteString(fmt.Sprintf("UID:%s\r\n", uid))
-		sb.WriteString(fmt.Sprintf("DTSTAMP:%s\r\n", nowUTC))
-		sb.WriteString(fmt.Sprintf("DTSTART:%s\r\n", dueUTC))
-		sb.WriteString(fmt.Sprintf("DTEND:%s\r\n", endUTC))
-		sb.WriteString(fmt.Sprintf("SUMMARY:%s\r\n", escapeICS(summary)))
-		sb.WriteString(fmt.Sprintf("DESCRIPTION:%s\r\n", descBuilder.String()))
-		sb.WriteString(fmt.Sprintf("CATEGORIES:%s\r\n", strings.ToUpper(string(it.Kind))))
+		sb.WriteString(foldICSLine(fmt.Sprintf("UID:%s", uid)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DTSTAMP:%s", nowUTC)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DTSTART:%s", dueUTC)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DTEND:%s", endUTC)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("SUMMARY:%s", escapeICS(summary))))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DESCRIPTION:%s", descBuilder.String())))
+		sb.WriteString(foldICSLine(fmt.Sprintf("CATEGORIES:%s", strings.ToUpper(string(it.Kind)))))
 		sb.WriteString("STATUS:CONFIRMED\r\n")
 
 		// 1-Day Reminder Alarm
 		sb.WriteString("BEGIN:VALARM\r\n")
 		sb.WriteString("TRIGGER:-P1D\r\n")
 		sb.WriteString("ACTION:DISPLAY\r\n")
-		sb.WriteString(fmt.Sprintf("DESCRIPTION:Reminder: %s due tomorrow!\r\n", escapeICS(summary)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DESCRIPTION:Reminder: %s due tomorrow!", escapeICS(summary))))
 		sb.WriteString("END:VALARM\r\n")
 
 		// 1-Hour Reminder Alarm
 		sb.WriteString("BEGIN:VALARM\r\n")
 		sb.WriteString("TRIGGER:-PT1H\r\n")
 		sb.WriteString("ACTION:DISPLAY\r\n")
-		sb.WriteString(fmt.Sprintf("DESCRIPTION:Final Call: %s due in 1 hour!\r\n", escapeICS(summary)))
+		sb.WriteString(foldICSLine(fmt.Sprintf("DESCRIPTION:Final Call: %s due in 1 hour!", escapeICS(summary))))
 		sb.WriteString("END:VALARM\r\n")
 
 		sb.WriteString("END:VEVENT\r\n")
 	}
 
 	sb.WriteString("END:VCALENDAR\r\n")
+	return sb.String()
+}
+
+// foldICSLine wraps lines exceeding 75 octets per RFC 5545 Section 3.1 without splitting UTF-8 runes.
+func foldICSLine(line string) string {
+	const maxOctets = 75
+	if len(line) <= maxOctets {
+		return line + "\r\n"
+	}
+
+	var sb strings.Builder
+	curBytes := 0
+	limit := maxOctets
+	for _, r := range line {
+		rLen := len(string(r))
+		if curBytes+rLen > limit {
+			sb.WriteString("\r\n ")
+			curBytes = 1 // account for leading space on continuation line
+			limit = maxOctets
+		}
+		sb.WriteRune(r)
+		curBytes += rLen
+	}
+	sb.WriteString("\r\n")
 	return sb.String()
 }
 

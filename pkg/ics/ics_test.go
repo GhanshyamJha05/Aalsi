@@ -65,4 +65,27 @@ func TestGenerateCalendar(t *testing.T) {
 	if strings.Contains(cal, "Low Conf Item") {
 		t.Errorf("items needing review must not appear in calendar until confirmed")
 	}
+
+	// Verify RFC 5545 line folding (lines <= 75 octets)
+	longItem := []model.DeadlineItem{
+		{
+			ID:     "item-long",
+			Title:  "Very Long Assignment Title With Many Details For Calendar Folding Verification",
+			DueDate: due,
+			Status: model.StatusActive,
+			Evidence: []model.ItemHistory{
+				{
+					Sender:      "Professor With A Very Long Name",
+					Timestamp:   due,
+					MessageText: "Please submit the complete project report including architecture diagrams, benchmarks, and unit test coverage reports before midnight.",
+				},
+			},
+		},
+	}
+	longCal := GenerateCalendar(longItem)
+	for _, line := range strings.Split(longCal, "\r\n") {
+		if len(line) > 75 {
+			t.Errorf("RFC 5545 line exceeded 75 octets (%d bytes): %s", len(line), line)
+		}
+	}
 }

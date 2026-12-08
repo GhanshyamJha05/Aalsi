@@ -57,7 +57,7 @@
         Loading your morning digest...
       </p>
       <div id="digestModeBar" style="margin-top:0.75rem; font-size:0.82rem; font-weight:500; color:var(--md-sys-color-on-surface-variant); display:flex; align-items:center; gap:0.4rem;">
-        <span>⚙️ Extracted by:</span>
+        <span>⚙️ <span data-i18n="extracted_by">Extracted by:</span></span>
         <span id="extractedByMode" style="font-weight:600; text-transform:none;">rule mode</span>
       </div>
     </section>
@@ -73,7 +73,7 @@
       </div>
       <div id="uploadProgress" class="upload-progress hidden" style="margin-top:1rem; font-weight:500; color:var(--md-sys-color-primary); display:flex; align-items:center; justify-content:center; gap:0.5rem;">
         <span class="md3-spinner"></span>
-        <span id="progressText">Aalsi is reading your chat...</span>
+        <span id="progressText" data-i18n="reading_chat">Aalsi is reading your chat...</span>
       </div>
     </section>
 
@@ -130,7 +130,7 @@
         <span class="md3-badge" style="background:#fff; color:var(--md-sys-color-error);" id="missedCount">0</span>
       </h3>
       <div class="md3-items-stack" id="missedList">
-        <p class="md3-empty-state" style="color:inherit;">No past deadlines missed.</p>
+        <p class="md3-empty-state" style="color:inherit;" data-i18n="no_items_missed">No past deadlines missed.</p>
       </div>
     </section>
 
@@ -154,7 +154,7 @@
   <div class="md3-modal hidden" id="fallbackChoiceModal">
     <div class="md3-modal-surface">
       <div class="md3-modal-header">
-        <h3 class="md3-modal-title" style="color:var(--md-sys-color-error);">⚠️ Ollama Unreachable</h3>
+        <h3 class="md3-modal-title" style="color:var(--md-sys-color-error);" data-i18n="fallback_title">⚠️ Ollama Unreachable</h3>
         <button class="md3-icon-btn" id="closeFallbackBtn">&times;</button>
       </div>
       <div class="md3-modal-body">
@@ -165,8 +165,8 @@
           Would you like to process this chat using deterministic <strong>Rule mode</strong> (faster, zero AI models required), or cancel to start Ollama first?
         </p>
         <div style="display:flex; justify-content:flex-end; gap:0.75rem;">
-          <button class="md3-btn md3-btn-tonal" id="cancelUploadBtn">Cancel</button>
-          <button class="md3-btn md3-btn-primary" id="processRuleModeBtn">Process in rule mode</button>
+          <button class="md3-btn md3-btn-tonal" id="cancelUploadBtn" data-i18n="fallback_cancel">Cancel</button>
+          <button class="md3-btn md3-btn-primary" id="processRuleModeBtn" data-i18n="fallback_rule">Process in rule mode</button>
         </div>
       </div>
     </div>
